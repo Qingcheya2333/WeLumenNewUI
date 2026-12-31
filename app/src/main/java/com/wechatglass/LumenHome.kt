@@ -1,0 +1,348 @@
+package com.wechatglass
+
+import android.app.Activity
+import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import com.wechatglass.lumen.LumenPanelPage
+import com.wechatglass.lumen.LumenSideRailView
+import com.wechatglass.lumen.LumenTheme
+import java.lang.ref.WeakReference
+
+/**
+ * Lumen 模式宿主（建在 NewUI 之上）—— 把 LauncherUI 的 4 个 tab 换成 design-ref.html 界面。
+ *
+ *  侧栏   LumenSideRailView：74dp 收起 / 186dp 展开、整栏按设计稿自绘（logo、4 项、高亮条、角标、me-card）
+ *  内容   LumenPanelPage ×4：chrome（kicker + 21sp 标题 + 33dp 搜索框 + 加号菜单）+ 自建 ListView
+ *
+ * 做法照 NewUI 的 M3PageHost：把自建页 addView 到微信 ViewPager 每一页的容器，盖住原生页；
+ * 原生页留在下面当数据源和点击目标。
+ */
+class LumenHome(private val activity: Activity, private val decor: View) {
+
+    companion object {
+        private const val TAG = "WeChatGlassLumen"
+        private const val MATCH_PARENT = ViewGroup.LayoutParams.MATCH_PARENT
+    }
+
+    private var pager: ViewGroup? = null
+    private var rail: LumenSideRailView? = null
+    private val pages = arrayOfNulls<LumenPanelPage>(4)
+    private var selected = 0
+    var installed = false
+        private set
+
+    private var root: FrameLayout? = null
+    private var panelHost: FrameLayout? = null
+
+    fun install() {
+        if (installed) {
+            update()
+            return
+        }
+        val dg = decor as? ViewGroup ?: return
+        val pg = findViewPager(dg) ?: return
+        pager = pg
+
+        val overlay = FrameLayout(activity)
+        overlay.tag = LumenTheme.TAG_RAIL
+        overlay.setBackgroundColor(LumenTheme.BG)
+        overlay.isClickable = true
+        dg.addView(overlay, ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        root = overlay
+
+        // 面板容器：左侧留出侧栏宽度 + 间距，右侧 10dp，上下留白
+        val host = FrameLayout(activity)
+        host.setBackgroundColor(LumenTheme.BG)
+        overlay.addView(host, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        panelHost = host
+
+        val railView = LumenSideRailView(
+            activity,
+            arrayOf("聊天", "通讯录", "发现", "我"),
+            intArrayOf(-1, -1, -1, -1),
+            { idx -> selectTab(idx) },
+            readMeName(),
+            readMeId()
+        )
+        railView.tag = LumenTheme.TAG_RAIL
+        overlay.addView(railView, railLayoutParams())
+        railView.onExpand = { p ->
+            // 展开时内容区跟着左移，跟设计稿 .panel 联动
+            panelHost?.layoutParams = (panelHost?.layoutParams as? FrameLayout.LayoutParams ?: FrameLayout.LayoutParams(-1, -1)).also { lp ->
+                lp.leftMargin = Ui.dp(activity, 10f + LumenTheme.RAIL_W + (LumenTheme.RAIL_W_WIDE - LumenTheme.RAIL_W) * p + 8f)
+                panelHost?.layoutParams = lp
+            }
+        }
+        rail = railView
+        installed = true
+        update()
+    }
+
+    private fun railLayoutParams(): FrameLayout.LayoutParams {
+        val lp = FrameLayout.LayoutParams(
+            Ui.dp(activity, LumenTheme.RAIL_W + 10f),
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        lp.gravity = Gravity.START
+        lp.leftMargin = Ui.dp(activity, 10f)
+        lp.topMargin = Ui.statusBarHeight(decor) + Ui.dp(activity, 8f)
+        lp.bottomMargin = Ui.dp(activity, 12f)
+        return lp
+    }
+
+    fun update() {
+        val host = panelHost ?: return
+        val lp = host.layoutParams as? FrameLayout.LayoutParams ?: FrameLayout.LayoutParams(-1, -1)
+        lp.leftMargin = Ui.dp(activity, 10f + LumenTheme.RAIL_W + 8f)
+        lp.rightMargin = Ui.dp(activity, 10f)
+        lp.topMargin = Ui.statusBarHeight(decor) + Ui.dp(activity, 8f)
+        lp.bottomMargin = Ui.dp(activity, 10f)
+        host.layoutParams = lp
+        for (tab in 0..3) {
+            val page = pages[tab] ?: rebuildPage(tab).also { pages[tab] = it }
+            if (page.parent == null) {
+                host.addView(page, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            }
+            page.visibility = if (tab == selected) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun rebuildPage(tab: Int): LumenPanelPage {
+        val page = LumenPanelPage(activity, tab,
+            { open ->
+                pages[tab]?.chrome?.showPlusMenu(open)
+            },
+            { row -> onRowClick(tab, row) },
+            { q -> applySearch(tab, q) }
+        )
+        when (tab) {
+            0 -> {
+                page.setChrome("WECHAT · 消息", "聊天", "搜索聊天记录")
+                page.submit(buildChatRows())
+            }
+            1 -> {
+                page.setChrome("WECHAT · 联系人", "通讯录", "搜索联系人")
+                page.submit(buildContactRows())
+            }
+            2 -> {
+                page.setChrome("WECHAT · 探索", "发现", null)
+                page.submit(buildDiscoverRows())
+            }
+            else -> {
+                page.setChrome("WECHAT · 个人", "我", null)
+                page.submit(buildMeRows())
+            }
+        }
+        return page
+    }
+
+    /** 外部 tab 同步（微信原生 tab/ViewPager 变化时调用） */
+    fun onTabChanged(tab: Int) {
+        if (tab < 0 || tab > 3) return
+        if (selected == tab) return
+        selected = tab
+        rail?.setSelected(tab, false)
+        for (t in 0..3) {
+            pages[t]?.visibility = if (t == tab) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun selectTab(idx: Int) {
+        if (idx < 0 || idx > 3) return
+        selected = idx
+        rail?.setSelected(idx, true)
+        // 同步微信原生 pager，让原生数据/状态跟着走
+        try {
+            val pg = pager
+            if (pg != null) {
+                val m = pg.javaClass.getMethod("setCurrentItem",
+                    Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+                m.invoke(pg, idx, true)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "setCurrentItem: ${t.message}")
+        }
+        for (t in 0..3) {
+            pages[t]?.visibility = if (t == idx) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun onRowClick(tab: Int, row: LumenPanelPage.LumenRow) {
+        try {
+            if (row.username.isEmpty()) return
+            val i = android.content.Intent()
+            if (tab == 0) {
+                i.setClassName(activity, "com.tencent.mm.ui.chatting.ChattingUI")
+                i.putExtra("Chat_User", row.username)
+            } else if (tab == 1) {
+                i.setClassName(activity, "com.tencent.mm.plugin.profile.ui.ContactInfoUI")
+                i.putExtra("Contact_User", row.username)
+            } else return
+            activity.startActivity(i)
+        } catch (t: Throwable) {
+            Log.w(TAG, "rowClick: ${t.message}")
+        }
+    }
+
+    private fun applySearch(tab: Int, query: String) {
+        val page = pages[tab] ?: return
+        val all = when (tab) {
+            0 -> buildChatRows()
+            1 -> buildContactRows()
+            2 -> buildDiscoverRows()
+            else -> buildMeRows()
+        }
+        page.submit(if (query.isBlank()) all
+        else all.filter { it.title.contains(query, true) || it.subtitle.contains(query, true) })
+    }
+
+    // ------------------------------------------------------------------
+    // 数据：从 NewUI 的 ConversationIndex 读真实会话/联系人
+    // ------------------------------------------------------------------
+    private fun buildChatRows(): List<LumenPanelPage.LumenRow> {
+        val out = ArrayList<LumenPanelPage.LumenRow>()
+        try {
+            val all = ArrayList<ConversationIndex.Entry>()
+            all.addAll(ConversationIndex.groups())
+            all.addAll(ConversationIndex.friends())
+            // 带会话的排前面（有 preview 的）
+            all.sortByDescending { it.hasConversation }
+            for (e in all) {
+                if (e == null) continue
+                val name = e.display ?: ""
+                if (name.isEmpty()) continue
+                out.add(LumenPanelPage.LumenRow(
+                    0, name,
+                    e.preview ?: "",
+                    timeText(e.time),
+                    e.unread.coerceAtLeast(0),
+                    "", firstLetter(name), colorFor(name),
+                    "", false, e.username
+                ))
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "buildChatRows: ${t.message}")
+        }
+        if (out.isEmpty()) {
+            out.add(LumenPanelPage.LumenRow(0, "暂无会话", "打开聊天后自动加载"))
+        }
+        return out
+    }
+
+    private fun buildContactRows(): List<LumenPanelPage.LumenRow> {
+        val out = ArrayList<LumenPanelPage.LumenRow>()
+        try {
+            for (e in ConversationIndex.contacts()) {
+                val name = e.display ?: e.username
+                out.add(LumenPanelPage.LumenRow(
+                    1, name, "", "", 0, "",
+                    firstLetter(name), colorFor(name), "", false, e.username
+                ))
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "buildContactRows: ${t.message}")
+        }
+        return out
+    }
+
+    private fun buildDiscoverRows(): List<LumenPanelPage.LumenRow> = listOf(
+        LumenPanelPage.LumenRow(3, "朋友圈", icon = "discover"),
+        LumenPanelPage.LumenRow(3, "视频号", icon = "scan"),
+        LumenPanelPage.LumenRow(3, "扫一扫", icon = "scan"),
+        LumenPanelPage.LumenRow(3, "小程序", icon = "me"),
+        LumenPanelPage.LumenRow(3, "游戏", icon = "discover")
+    )
+
+    private fun buildMeRows(): List<LumenPanelPage.LumenRow> = listOf(
+        LumenPanelPage.LumenRow(4, readMeName(), "微信号：" + readMeId(),
+            avatarLetter = firstLetter(readMeName()),
+            avatarColors = 0xFFFFD3A8.toInt() to 0xFFFF7A93.toInt()),
+        LumenPanelPage.LumenRow(3, "服务", icon = "pay"),
+        LumenPanelPage.LumenRow(3, "收藏", icon = "chat"),
+        LumenPanelPage.LumenRow(3, "朋友圈", icon = "discover"),
+        LumenPanelPage.LumenRow(3, "卡包", icon = "pay"),
+        LumenPanelPage.LumenRow(3, "表情", icon = "emoji"),
+        LumenPanelPage.LumenRow(3, "设置", icon = "me")
+    )
+
+    private fun readMeName(): String {
+        try {
+            val p = WeChatRealDataProvider.readProfile(activity)
+            if (!p.nickname.isNullOrBlank()) return p.nickname
+        } catch (_: Throwable) {
+        }
+        return "我"
+    }
+
+    private fun readMeId(): String {
+        try {
+            return WeChatRealDataProvider.getDisplayWechatId(activity)
+        } catch (_: Throwable) {
+        }
+        return ""
+    }
+
+    private fun firstLetter(s: String): String = if (s.isEmpty()) "?" else s.substring(0, 1)
+
+    private fun colorFor(name: String): Pair<Int, Int> {
+        val pal = arrayOf(
+            0xFF6E7BFF.toInt() to 0xFF4956E3.toInt(),
+            0xFFFF9F45.toInt() to 0xFFF2652E.toInt(),
+            0xFF28C76F.toInt() to 0xFF0E9E56.toInt(),
+            0xFF3EA0FF.toInt() to 0xFF1F6BD8.toInt(),
+            0xFFFF7AB6.toInt() to 0xFFD8458B.toInt(),
+            0xFF9B6CFF.toInt() to 0xFF6E3FD6.toInt(),
+            0xFF22C1C3.toInt() to 0xFF0E8E90.toInt()
+        )
+        val h = kotlin.math.abs(name.hashCode()) % pal.size
+        return pal[h]
+    }
+
+    /** 设计稿时间格式：10:24 / 昨天 / 周二 / 12/24 */
+    private fun timeText(t: Long): String {
+        if (t <= 0) return ""
+        val now = System.currentTimeMillis()
+        val diff = now - t
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = t }
+        val nowCal = java.util.Calendar.getInstance()
+        return when {
+            diff < 24 * 3600_000L && cal.get(java.util.Calendar.DAY_OF_YEAR) == nowCal.get(java.util.Calendar.DAY_OF_YEAR) ->
+                String.format(java.util.Locale.ROOT, "%02d:%02d",
+                    cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE))
+            diff < 48 * 3600_000L -> "昨天"
+            diff < 7 * 24 * 3600_000L -> {
+                val week = arrayOf("周日","周一","周二","周三","周四","周五","周六")
+                week[cal.get(java.util.Calendar.DAY_OF_WEEK) - 1]
+            }
+            else -> String.format(java.util.Locale.ROOT, "%d/%d",
+                cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.DAY_OF_MONTH))
+        }
+    }
+
+    private fun findViewPager(vg: ViewGroup): ViewGroup? {
+        if (vg.javaClass.name.contains("ViewPager") && vg.childCount >= 3) return vg
+        for (i in 0 until vg.childCount) {
+            val c = vg.getChildAt(i) as? ViewGroup ?: continue
+            if (c.visibility != View.VISIBLE) continue
+            val f = findViewPager(c)
+            if (f != null) return f
+        }
+        return null
+    }
+
+    fun destroy() {
+        try {
+            root?.let { r -> (r.parent as? ViewGroup)?.removeView(r) }
+            root = null
+            panelHost = null
+            for (t in 0..3) {
+                pages[t] = null
+            }
+        } catch (_: Throwable) {
+        }
+        installed = false
+    }
+}
