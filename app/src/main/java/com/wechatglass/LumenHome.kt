@@ -461,10 +461,12 @@ class LumenHome(private val activity: Activity, private val decor: View) {
         when (action) {
             // 扫一扫：NewUI HomeGlassHook 已有原生扫一扫入口（复制了原生 toolbar 图标的点击）
             "scan" -> HomeGlassHook.openScanForLumen(activity)
-            // 发起群聊 / 添加朋友：微信原生我页/通讯录里对应行 performClick
-            "group" -> openEntry("发起群聊")
-            "addfriend" -> openEntry("添加朋友")
-            "pay" -> openEntry("服务")
+            // 发起群聊：选人页（实机验证可直启，需微信在前台）
+            "group" -> startNative("com.tencent.mm.ui.contact.SelectContactUI")
+            // 添加朋友：搜索主页（含添加朋友入口，实机验证可直启）
+            "addfriend" -> startNative("com.tencent.mm.plugin.search.ui.FTSInfoUI")
+            // 收付款：服务页（收付款二维码在服务页里）
+            "pay" -> startNative("com.tencent.mm.plugin.mall.ui.MallIndexUIv2")
         }
     }
 
