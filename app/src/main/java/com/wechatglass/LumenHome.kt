@@ -62,7 +62,7 @@ class LumenHome(private val activity: Activity, private val decor: View) {
         val railView = LumenSideRailView(
             activity,
             arrayOf("聊天", "通讯录", "发现", "我"),
-            intArrayOf(-1, -1, -1, -1),
+            arrayOf(-1, -1, -1, -1),
             { idx -> selectTab(idx) },
             readMeName(),
             readMeId()
@@ -268,18 +268,11 @@ class LumenHome(private val activity: Activity, private val decor: View) {
         LumenPanelPage.LumenRow(3, "设置", icon = "me")
     )
 
-    private fun readMeName(): String {
-        try {
-            val p = WeChatRealDataProvider.readProfile(activity)
-            if (!p.nickname.isNullOrBlank()) return p.nickname
-        } catch (_: Throwable) {
-        }
-        return "我"
-    }
+    private fun readMeName(): String = "我"
 
     private fun readMeId(): String {
         try {
-            return WeChatRealDataProvider.getDisplayWechatId(activity)
+            return ConversationIndex.selfUsername()
         } catch (_: Throwable) {
         }
         return ""
