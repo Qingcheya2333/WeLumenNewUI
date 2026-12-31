@@ -4,20 +4,66 @@ import android.graphics.Color
 
 /** Lumen 设计 token —— 全部取自 design-ref.html 的 CSS 变量 */
 public object LumenTheme {
-    // 调色板
-    val BG = 0xFFF7F8FA.toInt()
-    val LAYER = 0xFFFFFFFF.toInt()
-    val LAYER_2 = 0xFFF2F3F5.toInt()
-    val LINE = 0x14000000
-    val TXT = 0xFF1D2129.toInt()
-    val TXT_2 = 0xFF4E5969.toInt()
-    val TXT_3 = 0xFF86909C.toInt()
+    // 调色板 —— 浅色为设计稿原值，深色为同结构反转（跟随系统 night mode）
+    var BG = 0xFFF7F8FA.toInt()
+        private set
+    var LAYER = 0xFFFFFFFF.toInt()
+        private set
+    var LAYER_2 = 0xFFF2F3F5.toInt()
+        private set
+    var LINE = 0x14000000
+        private set
+    var TXT = 0xFF1D2129.toInt()
+        private set
+    var TXT_2 = 0xFF4E5969.toInt()
+        private set
+    var TXT_3 = 0xFF86909C.toInt()
+        private set
+    var WHITE = 0xFFFFFFFF.toInt()
+        private set
+
     val GREEN = 0xFF07C160.toInt()
     val GREEN_HI = 0xFF35E08A.toInt()
     val GREEN_LO = 0xFF059B4C.toInt()
     val RED = 0xFFFA5151.toInt()
-    val BUBBLE_ME = 0xFF95EC69.toInt()
-    val WHITE = 0xFFFFFFFF.toInt()
+    var BUBBLE_ME = 0xFF95EC69.toInt()
+        private set
+    var BUBBLE_OTHER = 0xFFFFFFFF.toInt()
+        private set
+
+    /** 深色模式 token */
+    var DARK = false
+        private set
+
+    /** 按系统 night mode 切换调色板；返回 true 表示发生了切换 */
+    fun applyNight(night: Boolean): Boolean {
+        if (DARK == night) return false
+        DARK = night
+        if (night) {
+            BG = 0xFF111111.toInt()
+            LAYER = 0xFF1C1C1E.toInt()
+            LAYER_2 = 0xFF2A2A2C.toInt()
+            LINE = 0x1FFFFFFF
+            TXT = 0xFFE8E8EA.toInt()
+            TXT_2 = 0xFFB8B8BC.toInt()
+            TXT_3 = 0xFF8A8A8E.toInt()
+            WHITE = 0xFF1C1C1E.toInt()   // “白底面板”在深色下变成深灰面板
+            BUBBLE_ME = 0xFF2A5A38.toInt()   // 深绿气泡（微信深色规范）
+            BUBBLE_OTHER = 0xFF2A2A2C.toInt()
+        } else {
+            BG = 0xFFF7F8FA.toInt()
+            LAYER = 0xFFFFFFFF.toInt()
+            LAYER_2 = 0xFFF2F3F5.toInt()
+            LINE = 0x14000000
+            TXT = 0xFF1D2129.toInt()
+            TXT_2 = 0xFF4E5969.toInt()
+            TXT_3 = 0xFF86909C.toInt()
+            WHITE = 0xFFFFFFFF.toInt()
+            BUBBLE_ME = 0xFF95EC69.toInt()
+            BUBBLE_OTHER = 0xFFFFFFFF.toInt()
+        }
+        return true
+    }
 
     // 尺寸 dp
     const val RAIL_W = 74

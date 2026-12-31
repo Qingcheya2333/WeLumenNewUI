@@ -134,7 +134,7 @@ public class LumenSideRailView(
         cv.drawRoundRect(RectF(0f, 0f, w, h), LumenTheme.RAIL_RADIUS * d, LumenTheme.RAIL_RADIUS * d, p)
         p.style = Paint.Style.STROKE
         p.strokeWidth = 1f * d
-        p.color = 0x0F000000
+        p.color = LumenTheme.LINE
         cv.drawRoundRect(RectF(0.5f * d, 0.5f * d, w - 0.5f * d, h - 0.5f * d),
             LumenTheme.RAIL_RADIUS * d, LumenTheme.RAIL_RADIUS * d, p)
         p.style = Paint.Style.FILL
@@ -169,7 +169,7 @@ public class LumenSideRailView(
         val togH = LumenTheme.TOG_H * d
         val togTop = LumenTheme.TOG_TOP * d
         val togLeft = w - togW - 1f * d
-        p.color = 0x14000000
+        p.color = LumenTheme.LINE
         cv.drawRoundRect(RectF(togLeft, togTop, togLeft + togW + 6f * d, togTop + togH),
             10f * d, 10f * d, p)
         // chevron（设计稿 15px stroke 2.5；展开时旋转 180°）
@@ -184,7 +184,7 @@ public class LumenSideRailView(
         val hlRight = w
         val hlTop = if (hlY == 0f) itemTop(selected) else hlY
         val hlRect = RectF(hlLeft, hlTop, hlRight, hlTop + LumenTheme.ITEM_H * d)
-        p.color = 0x12000000
+        p.color = if (LumenTheme.DARK) 0x18FFFFFF.toInt() else 0x12000000
         cv.drawRoundRect(hlRect, LumenTheme.ITEM_RADIUS * d, LumenTheme.ITEM_RADIUS * d, p)
         // 左侧渐变竖条 ::before（left:-9px 即 rail 左边缘；top12 bottom12）
         val barRect = RectF(0f, hlTop + 12f * d, 3.5f * d, hlTop + LumenTheme.ITEM_H * d - 12f * d)
@@ -229,7 +229,7 @@ public class LumenSideRailView(
         val meH = LumenTheme.ME_H * d
         val meBottom = h - LumenTheme.ME_BOTTOM * d
         val meTop = meBottom - meH
-        p.color = 0x0F000000
+        p.color = if (LumenTheme.DARK) 0x14FFFFFF.toInt() else 0x0F000000
         cv.drawRoundRect(RectF(pad, meTop, w - pad, meBottom),
             LumenTheme.ME_RADIUS * d, LumenTheme.ME_RADIUS * d, p)
         // 头像 32dp 圆角 10dp 渐变（FFD3A8→FF7A93 60%→FF6CFF）

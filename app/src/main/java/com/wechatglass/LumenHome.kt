@@ -38,6 +38,8 @@ class LumenHome(private val activity: Activity, private val decor: View) {
     private var panelHost: FrameLayout? = null
 
     fun install() {
+        // 深色模式跟随系统（Ui.isNight 已是 NewUI 的现成工具）
+        LumenTheme.applyNight(Ui.isNight(activity))
         if (installed) {
             update()
             return
@@ -116,6 +118,12 @@ class LumenHome(private val activity: Activity, private val decor: View) {
                         // 内容可能变了（未读/预览），低频强制刷一次
                         if (System.currentTimeMillis() % 10000 < 2000) page.submit(fresh)
                     }
+                    val wasDark = LumenTheme.DARK
+                    LumenTheme.applyNight(Ui.isNight(activity))
+                    if (wasDark != LumenTheme.DARK) {
+                        // 深浅切换：整层重建（chrome/列表颜色都来自 token）
+                        rebuildAll()
+                    }
                 } catch (_: Throwable) {
                 }
                 dataHandler.postDelayed(this, 2000L)
@@ -132,6 +140,26 @@ class LumenHome(private val activity: Activity, private val decor: View) {
         } catch (_: Throwable) {
             -1
         }
+
+    /** 深浅切换后整层重建：面板 chrome、列表、侧栏颜色全部重取 token */
+    private fun rebuildAll() {
+        try {
+            panelHost?.let { host ->
+                for (t in 0..3) {
+                    val old = pages[t]
+                    if (old != null) {
+                        host.removeView(old)
+                        pages[t] = rebuildPage(t)
+                        host.addView(pages[t], FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                        pages[t]?.visibility = if (t == selected) View.VISIBLE else View.GONE
+                    }
+                }
+            }
+            // 侧栏颜色在 onDraw 里每次取 token，invalidate 即可
+            rail?.invalidate()
+        } catch (_: Throwable) {}
+    }
 
     private fun railLayoutParams(): FrameLayout.LayoutParams {
         val lp = FrameLayout.LayoutParams(
@@ -171,7 +199,8 @@ class LumenHome(private val activity: Activity, private val decor: View) {
                 pages[tab]?.chrome?.showPlusMenu(open)
             },
             { row -> onRowClick(tab, row) },
-            { q -> applySearch(tab, q) }
+            { q -> applySearch(tab, q) },
+            { action -> onMenuAction(action) }
         )
         when (tab) {
             0 -> {
@@ -229,6 +258,11 @@ class LumenHome(private val activity: Activity, private val decor: View) {
 
     private fun onRowClick(tab: Int, row: LumenPanelPage.LumenRow) {
         try {
+            // 发现 / 我 的入口行：转发给微信原生对应页面
+            if (tab == 2 || tab == 3) {
+                openEntry(row.title)
+                return
+            }
             if (row.username.isEmpty()) return
             val i = android.content.Intent()
             if (tab == 0) {
@@ -241,6 +275,41 @@ class LumenHome(private val activity: Activity, private val decor: View) {
             activity.startActivity(i)
         } catch (t: Throwable) {
             Log.w(TAG, "rowClick: ${t.message}")
+        }
+    }
+
+    /** 发现 / 我 的入口 + 加号菜单的跳转（微信原生 Activity 直达） */
+    private fun openEntry(name: String) {
+        try {
+            val target = when (name) {
+                "朋友圈" -> "com.tencent.mm.plugin.sns.ui.SnsTimeLineUI"
+                "视频号" -> "com.tencent.mm.plugin.finder.ui.FinderHomeUI"
+                "扫一扫" -> "com.tencent.mm.plugin.scanner.ui.BaseScanUI"
+                "小程序" -> "com.tencent.mm.plugin.appbrand.ui.AppBrandLauncherUI"
+                "游戏" -> "com.tencent.mm.plugin.game.ui.GameIndexUI"
+                "服务", "收付款", "卡包" -> "com.tencent.mm.plugin.mall.ui.MallIndexUIv2"
+                "收藏" -> "com.tencent.mm.plugin.collect.ui.CollectMainUI"
+                "表情" -> "com.tencent.mm.plugin.emoji.ui.EmojiStoreUI"
+                "设置" -> "com.tencent.mm.plugin.setting.ui.setting_new.MainSettingsUI"
+                "发起群聊" -> "com.tencent.mm.ui.chatting.ChattingUI" // 兜底；微信选人页类名因版本而异
+                "添加朋友" -> "com.tencent.mm.plugin.findfriend.ui.FindFriendEntranceUI"
+                else -> return
+            }
+            val i = android.content.Intent()
+            i.setClassName(activity, target)
+            i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            activity.startActivity(i)
+        } catch (t: Throwable) {
+            Log.w(TAG, "openEntry $name: ${t.message}")
+        }
+    }
+
+    private fun onMenuAction(action: String) {
+        when (action) {
+            "group" -> openEntry("发起群聊")
+            "addfriend" -> openEntry("添加朋友")
+            "scan" -> openEntry("扫一扫")
+            "pay" -> openEntry("收付款")
         }
     }
 

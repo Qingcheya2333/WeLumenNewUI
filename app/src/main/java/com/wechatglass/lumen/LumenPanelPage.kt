@@ -30,18 +30,25 @@ public class LumenPanelPage(
     private val tab: Int,                  // 0 聊天 / 1 通讯录 / 2 发现 / 3 我
     private val onPlusMenu: (Boolean) -> Unit,
     private val onRowClick: (LumenRow) -> Unit,
-    private val onSearch: (String) -> Unit
+    private val onSearch: (String) -> Unit,
+    private val onMenuAction: (String) -> Unit = {}
 ) : FrameLayout(context) {
 
     private val d = resources.displayMetrics.density
-    val chrome = LumenPanelChrome(context, onPlusMenu)
+    val chrome = LumenPanelChrome(context, onPlusMenu, onMenuAction)
     val list = ListView(context)
     private val adapter = RowAdapter()
     private val rows = ArrayList<LumenRow>()
 
     init {
         setBackgroundColor(LumenTheme.LAYER)  // .panel 白底
-        addView(chrome, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // 垂直布局：chrome 在上、列表在下，无需手算 topMargin，永不被遮
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        root.addView(chrome, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         list.apply {
             setBackgroundColor(LumenTheme.LAYER)
@@ -50,11 +57,14 @@ public class LumenPanelPage(
             setCacheColorHint(0)
             isVerticalScrollBarEnabled = false
             clipToPadding = false
+            // 列表内边距：左右 8dp、底部 14dp（对齐 .scroll），顶部 4dp
+            setPadding((8f * d).toInt(), (4f * d).toInt(), (8f * d).toInt(), (14f * d).toInt())
         }
-        addView(list, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT).also {
-            it.topMargin = (chromeHeight()).toInt()
-        })
+        root.addView(list, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        addView(root, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT))
         list.adapter = adapter
         android.util.Log.i("WeChatGlassLumen", "panel page created tab=$tab")
         list.setOnItemClickListener { _, _, position, _ ->
@@ -67,9 +77,6 @@ public class LumenPanelPage(
             override fun afterTextChanged(s: android.text.Editable?) { onSearch(s?.toString().orEmpty()) }
         })
     }
-
-    /** 头部高度：16+11.5+5+21+12 + 33 + 12 = 约 110dp（含顶部 16dp 内边距） */
-    private fun chromeHeight(): Float = (16f + 11.5f + 5f + 21f + 12f + 33f + 6f) * d
 
     fun setChrome(kicker: String, title: String, searchHint: String?) {
         chrome.setTitle(kicker, title)

@@ -24,7 +24,8 @@ import android.widget.TextView
  */
 public class LumenPanelChrome(
     context: Context,
-    private val onPlusMenu: (Boolean) -> Unit
+    private val onPlusMenu: (Boolean) -> Unit,
+    private val onMenuAction: (String) -> Unit = {}
 ) : FrameLayout(context) {
 
     private val d = resources.displayMetrics.density
@@ -45,7 +46,10 @@ public class LumenPanelChrome(
     }
     val searchView = LumenSearchBox(context)
     private val plusBtn = LumenPlusButton(context) { onPlusMenu(it) }
-    private val menu = LumenPlusMenu(context) { onPlusMenu(false) }
+    private val menu = LumenPlusMenu(context) { action ->
+        onPlusMenu(false)   // 先收起菜单
+        onMenuAction(action) // 再执行动作（发起群聊/添加朋友/扫一扫/收付款）
+    }
 
     init {
         setBackgroundColor(LumenTheme.BG)
@@ -95,7 +99,8 @@ public class LumenPanelChrome(
         menu.visibility = if (show) VISIBLE else GONE
         plusBtn.setOpen(show)
         if (show) {
-            // 菜单打开时，点空白处关闭：整页加一个透明遮罩
+            menu.bringToFront()
+            menu.translationZ = 24f * d
             addOverlayCloser()
         } else {
             removeOverlayCloser()
@@ -112,6 +117,8 @@ public class LumenPanelChrome(
         }
         v.layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         addView(v, 0)
+        v.translationZ = 20f * d
+        v.bringToFront()
         overlayCloser = v
     }
     private fun removeOverlayCloser() {
@@ -173,7 +180,7 @@ public class LumenPlusButton(context: Context, private val onClick: (Boolean) ->
     fun setOpen(v: Boolean) { open = v; invalidate() }
 
     override fun onDraw(cv: Canvas) {
-        p.color = 0xFFE5E6EB.toInt()
+        p.color = if (LumenTheme.DARK) 0xFF2A2A2C.toInt() else 0xFFE5E6EB.toInt()
         cv.drawCircle(width / 2f, height / 2f, width / 2f, p)
         cv.save()
         cv.rotate(if (open) 45f else 0f, width / 2f, height / 2f)
@@ -186,8 +193,15 @@ public class LumenPlusButton(context: Context, private val onClick: (Boolean) ->
             open = !open
             invalidate()
             onClick(open)
-            performClick()
         }
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        // 触发无障碍点击路径，保持与触摸一致
+        open = !open
+        invalidate()
+        onClick(open)
         return true
     }
 }
@@ -210,7 +224,7 @@ public class LumenPlusMenu(context: Context, private val onPick: (String) -> Uni
             addView(LumenMenuRow(context, items[i].second, icons[i]) { onPick(items[i].first) },
                 LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (48f * d).toInt()))
             if (i < items.size - 1) {
-                addView(View(context).apply { setBackgroundColor(0x14000000) },
+                addView(View(context).apply { setBackgroundColor(LumenTheme.LINE) },
                     LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).also {
                         it.leftMargin = (12f * d).toInt(); it.rightMargin = (12f * d).toInt()
                     })
