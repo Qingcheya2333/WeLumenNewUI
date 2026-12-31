@@ -51,6 +51,9 @@ class LumenHome(private val activity: Activity, private val decor: View) {
         overlay.setBackgroundColor(LumenTheme.BG)
         overlay.isClickable = true
         dg.addView(overlay, ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        // 顶到最前：NewUI 的顶栏 overlay、液态玻璃底栏、M3 页都会往 DecorView 上加视图，
+        // 我们必须永远在它们之上
+        overlay.post { overlay.bringToFront() }
         root = overlay
 
         // 面板容器：左侧留出侧栏宽度 + 间距，右侧 10dp，上下留白
@@ -94,6 +97,9 @@ class LumenHome(private val activity: Activity, private val decor: View) {
     }
 
     fun update() {
+        // 每次同步都把自己顶到最前（NewUI 的 keepNativeBarHidden 会 bringToFront 它的 overlay）
+        root?.post { root?.bringToFront() }
+        hideLiquidTabBar()
         val host = panelHost ?: return
         val lp = host.layoutParams as? FrameLayout.LayoutParams ?: FrameLayout.LayoutParams(-1, -1)
         lp.leftMargin = Ui.dp(activity, 10f + LumenTheme.RAIL_W + 8f)
@@ -313,6 +319,22 @@ class LumenHome(private val activity: Activity, private val decor: View) {
             else -> String.format(java.util.Locale.ROOT, "%d/%d",
                 cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.DAY_OF_MONTH))
         }
+    }
+
+    /** Lumen 模式下隐藏 NewUI 的液态玻璃底栏（它挂在原生 tab bar 的父容器上） */
+    private fun hideLiquidTabBar() {
+        try {
+            val dg = decor as? ViewGroup ?: return
+            // LiquidGlassHostLayout 是 NewUI 底栏宿主；找到就 GONE
+            fun scan(v: View) {
+                if (v.javaClass.name.endsWith("LiquidGlassHostLayout")) {
+                    if (v.visibility != View.GONE) v.visibility = View.GONE
+                    return
+                }
+                if (v is ViewGroup) for (i in 0 until v.childCount) scan(v.getChildAt(i))
+            }
+            scan(dg)
+        } catch (_: Throwable) {}
     }
 
     private fun findViewPager(vg: ViewGroup): ViewGroup? {

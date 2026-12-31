@@ -838,6 +838,9 @@ public final class HomeGlassHook {
             return;
         }
         suppressNativeBars(decor);
+        if (lumenHome != null) {
+            return; // Lumen 全屏层在最上，NewUI overlay 不能盖到它前面
+        }
         if (overlay != null && overlay.getParent() instanceof ViewGroup) {
             overlay.bringToFront();
         }
@@ -1676,6 +1679,14 @@ public final class HomeGlassHook {
 
         installed = true;
         attachedAt = android.os.SystemClock.uptimeMillis();
+        // Lumen 模式在安装完成后立即接管（重进微信/冷启动都要走到这里）
+        if (HookConfig.lumenEnabled(activity)) {
+            if (lumenHome == null) {
+                lumenHome = new LumenHome(activity, decor);
+            }
+            lumenHome.install();
+            Log.i(TAG, "lumen installed at attach");
+        }
         updateGeometry();
         // restoreLastTab(); // disabled: let WeChat decide where to return
         lastGeometrySignature = geometrySignature();
@@ -4205,11 +4216,13 @@ public final class HomeGlassHook {
             // would cover the chips. Keep the overlay as the topmost decor
             // child — but only reorder when it actually is not on top, so a
             // geometry pass does not force a re-layout every time.
-            ViewParent parent = overlay.getParent();
-            if (parent instanceof ViewGroup) {
-                ViewGroup group = (ViewGroup) parent;
-                if (group.getChildAt(group.getChildCount() - 1) != overlay) {
-                    overlay.bringToFront();
+            if (lumenHome == null) {
+                ViewParent parent = overlay.getParent();
+                if (parent instanceof ViewGroup) {
+                    ViewGroup group = (ViewGroup) parent;
+                    if (group.getChildAt(group.getChildCount() - 1) != overlay) {
+                        overlay.bringToFront();
+                    }
                 }
             }
         }

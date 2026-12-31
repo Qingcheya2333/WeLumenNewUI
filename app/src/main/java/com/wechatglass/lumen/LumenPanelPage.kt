@@ -56,6 +56,7 @@ public class LumenPanelPage(
             it.topMargin = (chromeHeight()).toInt()
         })
         list.adapter = adapter
+        android.util.Log.i("WeChatGlassLumen", "panel page created tab=$tab")
         list.setOnItemClickListener { _, _, position, _ ->
             if (position in rows.indices) onRowClick(rows[position])
         }
@@ -83,6 +84,7 @@ public class LumenPanelPage(
         rows.clear()
         rows.addAll(newRows)
         adapter.notifyDataSetChanged()
+        android.util.Log.i("WeChatGlassLumen", "panel submit tab=$tab rows=${rows.size}")
     }
 
     // ------------------------------------------------------------------

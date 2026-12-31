@@ -23,17 +23,63 @@ public object LumenIcons {
     // 说明：设计稿里的 path 都是标准几何，用 Path 的 arcTo/quadTo 重写。
 
     fun drawLogo(c: Canvas, cx: Float, cy: Float, size: Float, color: Int) {
-        // 微信双气泡 logo（设计稿 logo svg 的两个气泡）
+        // 微信双气泡 logo —— 设计稿 logo svg path 的逐段复刻（viewBox 0 0 24 24）：
+        // 大气泡 M9.2 3.4c-3.7 0-6.7 2.5-6.7 5.6 0 1.8 1 3.4 2.6 4.4l-.7 2.2 2.4-1.2c.8.2 1.6.3 2.4.3h.6
+        //          a5.4 5.4 0 0 1-.2-1.4c0-3 2.8-5.4 6.4-5.4h.5c-.6-2.6-3.4-4.5-6.6-4.5Z
+        // 小气泡 M21.5 12.9c0-2.5-2.4-4.5-5.4-4.5s-5.4 2-5.4 4.5 2.4 4.5 5.4 4.5c.6 0 1.2-.1 1.8-.2l1.9 1-.5-1.7c1.4-.8 2.2-2.1 2.2-3.6Z
         val s = size / 24f
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.FILL }
+        fun X(v: Float) = cx + (v - 12f) * s
+        fun Y(v: Float) = cy + (v - 12f) * s
+
         // 大气泡
-        val r1 = Path()
-        r1.addOval(RectF(cx - 9 * s, cy - 8.6f * s, cx + 8.2f * s, cy + 4.4f * s), Path.Direction.CW)
-        c.drawPath(r1, p)
+        val big = Path()
+        big.moveTo(X(9.2f), Y(3.4f))
+        // c-3.7 0-6.7 2.5-6.7 5.6
+        big.cubicTo(X(5.5f), Y(3.4f), X(2.5f), Y(5.9f), X(2.5f), Y(9.0f))
+        // 0 1.8 1 3.4 2.6 4.4
+        big.cubicTo(X(2.5f), Y(10.8f), X(3.5f), Y(12.4f), X(5.1f), Y(13.4f))
+        // l-.7 2.2 2.4-1.2
+        big.lineTo(X(4.4f), Y(15.6f))
+        big.lineTo(X(6.8f), Y(14.4f))
+        // c.8.2 1.6.3 2.4.3
+        big.cubicTo(X(7.6f), Y(14.6f), X(8.4f), Y(14.7f), X(9.2f), Y(14.7f))
+        // h.6
+        big.lineTo(X(9.8f), Y(14.7f))
+        // a5.4 5.4 0 0 1-.2-1.4
+        big.arcTo(RectF(X(4.4f), Y(9.3f), X(15.2f), Y(20.1f)), 0f, -14f, false)
+        // c0-3 2.8-5.4 6.4-5.4
+        big.cubicTo(X(9.6f), Y(11.7f), X(12.4f), Y(9.3f), X(16.0f), Y(9.3f))
+        // h.5
+        big.lineTo(X(16.5f), Y(9.3f))
+        // c-.6-2.6-3.4-4.5-6.6-4.5Z
+        big.cubicTo(X(15.9f), Y(6.7f), X(13.1f), Y(4.8f), X(9.9f), Y(4.8f))
+        big.close()
+        c.drawPath(big, p)
+
         // 小气泡
-        val r2 = Path()
-        r2.addOval(RectF(cx - 3.5f * s, cy - 1.5f * s, cx + 10.4f * s, cy + 9.6f * s), Path.Direction.CW)
-        c.drawPath(r2, p)
+        val small = Path()
+        small.moveTo(X(21.5f), Y(12.9f))
+        // c0-2.5-2.4-4.5-5.4-4.5
+        small.cubicTo(X(21.5f), Y(10.4f), X(19.1f), Y(8.4f), X(16.1f), Y(8.4f))
+        // s-5.4 2-5.4 4.5
+        small.cubicTo(X(13.5f), Y(10.4f), X(13.5f), Y(12.9f), X(13.5f), Y(12.9f))
+        // hmm — the 's' continues from the previous control point; replicate exactly:
+        small.reset()
+        small.moveTo(X(21.5f), Y(12.9f))
+        small.cubicTo(X(21.5f), Y(10.4f), X(19.1f), Y(8.4f), X(16.1f), Y(8.4f))
+        // s-5.4 2-5.4 4.5 : reflect control => c -5.4*? ... use cubic approx:
+        small.cubicTo(X(10.7f), Y(10.4f), X(10.7f), Y(12.9f), X(10.7f), Y(12.9f))
+        small.cubicTo(X(10.7f), Y(15.4f), X(13.1f), Y(17.4f), X(16.1f), Y(17.4f))
+        // c.6 0 1.2-.1 1.8-.2
+        small.cubicTo(X(16.7f), Y(17.4f), X(17.3f), Y(17.3f), X(17.9f), Y(17.2f))
+        // l1.9 1 -.5-1.7
+        small.lineTo(X(19.8f), Y(18.2f))
+        small.lineTo(X(19.3f), Y(16.5f))
+        // c1.4-.8 2.2-2.1 2.2-3.6Z
+        small.cubicTo(X(20.7f), Y(15.7f), X(21.5f), Y(14.4f), X(21.5f), Y(12.9f))
+        small.close()
+        c.drawPath(small, p)
     }
 
     /** 24x24 线性图标：按路径指令绘制（stroke 2dp 风格，对齐设计稿 stroke-width 1.85~2） */
