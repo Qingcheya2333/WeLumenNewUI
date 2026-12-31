@@ -1609,10 +1609,12 @@ public final class HomeGlassHook {
         // Resolve WeChat's list before anything that needs it: the custom page
         // anchors to that list, and the switch samples the page it sits on.
         resolveHomeList();
-        if (!HookConfig.nativeList(activity)) {
+        if (!HookConfig.nativeList(activity) && lumenHome == null) {
             installCategoryPage();
         }
-        installCategoryBar();
+        if (lumenHome == null) {
+            installCategoryBar();
+        }
         // Self-built M3E pages for 通讯录 / 发现 / 我. They mount into each tab's
         // own page object and read the native list as their data source.
         pages = new M3PageHost(activity, pagerView);
@@ -3288,6 +3290,9 @@ public final class HomeGlassHook {
     private void installCategoryBar() {
         if (overlay == null || activity == null) {
             return;
+        }
+        if (lumenHome != null) {
+            return; // Lumen 模式：不要 NewUI 的玻璃顶栏
         }
         if (categoryBar != null && categoryBar.getParent() == overlay) {
             return;

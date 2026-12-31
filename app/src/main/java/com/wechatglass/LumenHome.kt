@@ -82,7 +82,56 @@ class LumenHome(private val activity: Activity, private val decor: View) {
         rail = railView
         installed = true
         update()
+        ensureDataWatcher()
     }
+
+    private val dataHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var dataWatcherRunning = false
+
+    /**
+     * 会话/联系人索引是异步加载的（NewUI 启动后 2.5s 才开始读库），
+     * 未读数也会变。每 2s 刷新一次当前可见页的数据。
+     */
+    private fun ensureDataWatcher() {
+        if (dataWatcherRunning) return
+        dataWatcherRunning = true
+        val runnable = object : Runnable {
+            override fun run() {
+                try {
+                    if (!installed) {
+                        dataWatcherRunning = false
+                        return
+                    }
+                    val page = pages[selected] ?: return
+                    val fresh = when (selected) {
+                        0 -> buildChatRows()
+                        1 -> buildContactRows()
+                        2 -> buildDiscoverRows()
+                        else -> buildMeRows()
+                    }
+                    val cur = currentPageRows(page)
+                    if (cur != fresh.size) {
+                        page.submit(fresh)
+                    } else {
+                        // 内容可能变了（未读/预览），低频强制刷一次
+                        if (System.currentTimeMillis() % 10000 < 2000) page.submit(fresh)
+                    }
+                } catch (_: Throwable) {
+                }
+                dataHandler.postDelayed(this, 2000L)
+            }
+        }
+        dataHandler.postDelayed(runnable, 500L)
+    }
+
+    private fun currentPageRows(page: LumenPanelPage): Int =
+        try {
+            val m = page.javaClass.getDeclaredMethod("rowCountInternal")
+            m.isAccessible = true
+            m.invoke(page) as Int
+        } catch (_: Throwable) {
+            -1
+        }
 
     private fun railLayoutParams(): FrameLayout.LayoutParams {
         val lp = FrameLayout.LayoutParams(
@@ -147,6 +196,8 @@ class LumenHome(private val activity: Activity, private val decor: View) {
 
     /** 外部 tab 同步（微信原生 tab/ViewPager 变化时调用） */
     fun onTabChanged(tab: Int) {
+        ensureDataWatcher()
+
         if (tab < 0 || tab > 3) return
         if (selected == tab) return
         selected = tab

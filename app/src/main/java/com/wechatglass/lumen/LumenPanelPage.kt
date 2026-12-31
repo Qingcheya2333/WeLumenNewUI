@@ -80,6 +80,8 @@ public class LumenPanelPage(
         }
     }
 
+    fun rowCountInternal(): Int = rows.size
+
     fun submit(newRows: List<LumenRow>) {
         rows.clear()
         rows.addAll(newRows)
