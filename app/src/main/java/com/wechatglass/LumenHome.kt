@@ -200,7 +200,13 @@ class LumenHome(private val activity: Activity, private val decor: View) {
             },
             { row -> onRowClick(tab, row) },
             { q -> applySearch(tab, q) },
-            { action -> onMenuAction(action) }
+            { action -> onMenuAction(action) },
+            { row, anchorView ->
+                // 长按会话 → 微信原生会话菜单（删除/置顶/免打扰）
+                if (tab == 0 && row.username.isNotEmpty()) {
+                    HomeGlassHook.openLumenNativeMenu(activity, row.username, anchorView)
+                } else false
+            }
         )
         when (tab) {
             0 -> {
@@ -278,27 +284,54 @@ class LumenHome(private val activity: Activity, private val decor: View) {
         }
     }
 
-    /** 发现 / 我 的入口 + 加号菜单的跳转（微信原生 Activity 直达） */
+    /**
+     * 发现 / 我 的入口 + 加号菜单的跳转。
+     * 优先用 weixin://dl/ 深链（从微信 dex 里验证过的官方链接，跨版本稳定），
+     * 失败再退回直启 Activity。
+     */
     private fun openEntry(name: String) {
         try {
+            val link = when (name) {
+                "朋友圈" -> "weixin://dl/posts"
+                "视频号" -> "weixin://dl/channels"
+                "扫一扫" -> "weixin://dl/scan"
+                "小程序" -> "weixin://dl/miniapp"
+                "游戏" -> "weixin://dl/games"
+                "附近" -> "weixin://dl/nearby"
+                "收付款" -> "weixin://dl/offlinepay/"
+                "服务" -> "weixin://dl/wallet"
+                "卡包" -> "weixin://dl/wallet"
+                "收藏" -> "weixin://dl/favorites"
+                "表情" -> "weixin://dl/sticker"
+                "设置" -> "weixin://dl/preferences"
+                "发起群聊" -> "weixin://dl/groupchat"
+                "添加朋友" -> "weixin://dl/add"
+                "朋友圈-相机" -> "weixin://dl/post"
+                else -> null
+            }
+            if (link != null) {
+                val i = android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse(link))
+                i.setPackage("com.tencent.mm")
+                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                activity.startActivity(i)
+                return
+            }
+            // 深链缺失时按 Activity 直启兜底（从 dex 验证过的类名）
             val target = when (name) {
                 "朋友圈" -> "com.tencent.mm.plugin.sns.ui.SnsTimeLineUI"
-                "视频号" -> "com.tencent.mm.plugin.finder.ui.FinderHomeUI"
                 "扫一扫" -> "com.tencent.mm.plugin.scanner.ui.BaseScanUI"
                 "小程序" -> "com.tencent.mm.plugin.appbrand.ui.AppBrandLauncherUI"
-                "游戏" -> "com.tencent.mm.plugin.game.ui.GameIndexUI"
-                "服务", "收付款", "卡包" -> "com.tencent.mm.plugin.mall.ui.MallIndexUIv2"
                 "收藏" -> "com.tencent.mm.plugin.collect.ui.CollectMainUI"
-                "表情" -> "com.tencent.mm.plugin.emoji.ui.EmojiStoreUI"
                 "设置" -> "com.tencent.mm.plugin.setting.ui.setting_new.MainSettingsUI"
-                "发起群聊" -> "com.tencent.mm.ui.chatting.ChattingUI" // 兜底；微信选人页类名因版本而异
-                "添加朋友" -> "com.tencent.mm.plugin.findfriend.ui.FindFriendEntranceUI"
-                else -> return
+                else -> null
             }
-            val i = android.content.Intent()
-            i.setClassName(activity, target)
-            i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            activity.startActivity(i)
+            if (target != null) {
+                val i = android.content.Intent()
+                i.setClassName(activity, target)
+                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                activity.startActivity(i)
+            }
         } catch (t: Throwable) {
             Log.w(TAG, "openEntry $name: ${t.message}")
         }
@@ -388,9 +421,7 @@ class LumenHome(private val activity: Activity, private val decor: View) {
             avatarColors = 0xFFFFD3A8.toInt() to 0xFFFF7A93.toInt()),
         LumenPanelPage.LumenRow(3, "服务", icon = "pay"),
         LumenPanelPage.LumenRow(3, "收藏", icon = "chat"),
-        LumenPanelPage.LumenRow(3, "朋友圈", icon = "discover"),
         LumenPanelPage.LumenRow(3, "卡包", icon = "pay"),
-        LumenPanelPage.LumenRow(3, "表情", icon = "emoji"),
         LumenPanelPage.LumenRow(3, "设置", icon = "me")
     )
 

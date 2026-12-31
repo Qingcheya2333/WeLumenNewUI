@@ -2797,6 +2797,25 @@ public final class HomeGlassHook {
         }
     }
 
+    /** Lumen 长按会话 → 微信原生会话菜单（删除/置顶/免打扰）。 */
+    static boolean openLumenNativeMenu(Activity activity, String username, View anchor) {
+        HomeGlassHook hook = INSTANCES.get(activity);
+        if (hook == null) {
+            return false;
+        }
+        // Lumen 模式下原生列表还活着（只是被盖住），直接用它
+        android.view.ViewGroup dg = hook.decor instanceof android.view.ViewGroup
+                ? (android.view.ViewGroup) hook.decor : null;
+        if (dg == null) {
+            return false;
+        }
+        if (hook.homeListView == null) {
+            hook.resolveHomeList();
+        }
+        return NativeConversationMenu.open(hook.homeListView, hook.homeListAnchor,
+                username, anchor);
+    }
+
     /** Applies a live GUI change (native list / glass / wallpaper). */
     private void applyConfig() {
         boolean lumen = HookConfig.lumenEnabled(activity);

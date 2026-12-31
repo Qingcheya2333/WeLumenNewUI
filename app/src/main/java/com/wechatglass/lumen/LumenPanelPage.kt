@@ -31,7 +31,8 @@ public class LumenPanelPage(
     private val onPlusMenu: (Boolean) -> Unit,
     private val onRowClick: (LumenRow) -> Unit,
     private val onSearch: (String) -> Unit,
-    private val onMenuAction: (String) -> Unit = {}
+    private val onMenuAction: (String) -> Unit = {},
+    private val onRowLongClick: (LumenRow, View) -> Boolean = { _, _ -> false }
 ) : FrameLayout(context) {
 
     private val d = resources.displayMetrics.density
@@ -69,6 +70,11 @@ public class LumenPanelPage(
         android.util.Log.i("WeChatGlassLumen", "panel page created tab=$tab")
         list.setOnItemClickListener { _, _, position, _ ->
             if (position in rows.indices) onRowClick(rows[position])
+        }
+        // 长按会话行 → 转发微信原生会话菜单（删除/置顶/免打扰都走原生逻辑）
+        list.setOnItemLongClickListener { _, _, position, _ ->
+            if (position in rows.indices) onRowLongClick(rows[position], list)
+            else false
         }
         // 搜索框输入 → 过滤
         chrome.searchView.edit.addTextChangedListener(object : android.text.TextWatcher {
