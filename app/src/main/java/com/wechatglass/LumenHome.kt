@@ -4,6 +4,7 @@ import android.app.Activity
 import android.util.Log
 import android.view.Gravity
 import android.view.View
+import android.widget.TextView
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import com.wechatglass.lumen.LumenPanelPage
@@ -289,6 +290,23 @@ class LumenHome(private val activity: Activity, private val decor: View) {
      * 在微信原生页的列表里找到标题匹配的那一行，调它的 performClick()。
      * 原生页一直活着（只是被 Lumen 面板盖住），点击行为/回退与微信完全一致。
      */
+    private fun startNative(cls: String, warm: Boolean = true): Boolean {
+        try {
+            if (warm) {
+                activity.startActivity(activity.intent)   // 确保 LauncherUI 在前台
+            }
+            val i = android.content.Intent()
+            i.setClassName(activity, cls)
+            i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                       android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            activity.startActivity(i)
+            return true
+        } catch (t: Throwable) {
+            Log.w(TAG, "startNative $cls: ${t.message}")
+            return false
+        }
+    }
+
     private fun openEntry(name: String) {
         try {
             val pg = pager ?: return
