@@ -285,64 +285,168 @@ class LumenHome(private val activity: Activity, private val decor: View) {
     }
 
     /**
-     * 发现 / 我 的入口 + 加号菜单的跳转。
-     * 优先用 weixin://dl/ 深链（从微信 dex 里验证过的官方链接，跨版本稳定），
-     * 失败再退回直启 Activity。
+     * 发现 / 我 的入口跳转 —— 与 NewUI M3GridPage 相同的做法：
+     * 在微信原生页的列表里找到标题匹配的那一行，调它的 performClick()。
+     * 原生页一直活着（只是被 Lumen 面板盖住），点击行为/回退与微信完全一致。
      */
     private fun openEntry(name: String) {
         try {
-            val link = when (name) {
-                "朋友圈" -> "weixin://dl/posts"
-                "视频号" -> "weixin://dl/channels"
-                "扫一扫" -> "weixin://dl/scan"
-                "小程序" -> "weixin://dl/miniapp"
-                "游戏" -> "weixin://dl/games"
-                "附近" -> "weixin://dl/nearby"
-                "收付款" -> "weixin://dl/offlinepay/"
-                "服务" -> "weixin://dl/wallet"
-                "卡包" -> "weixin://dl/wallet"
-                "收藏" -> "weixin://dl/favorites"
-                "表情" -> "weixin://dl/sticker"
-                "设置" -> "weixin://dl/preferences"
-                "发起群聊" -> "weixin://dl/groupchat"
-                "添加朋友" -> "weixin://dl/add"
-                "朋友圈-相机" -> "weixin://dl/post"
-                else -> null
+            val pg = pager ?: return
+            val tabIndex = when (name) {
+                    // 朋友圈走 SnsUserUI 直启（已实测可用）
+                "朋友圈" -> {
+                    startNative("com.tencent.mm.plugin.sns.ui.SnsUserUI")
+                    return
+                }
+                // 其余发现页条目 → pager tab 2；我页条目 → tab 3
+                "视频号", "扫一扫", "小程序", "游戏" -> 2
+                "服务", "收藏", "卡包", "设置" -> 3
+                else -> return
             }
-            if (link != null) {
-                val i = android.content.Intent(android.content.Intent.ACTION_VIEW,
-                    android.net.Uri.parse(link))
-                i.setPackage("com.tencent.mm")
-                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                activity.startActivity(i)
+            val container = pg.getChildAt(tabIndex) as? ViewGroup ?: return
+            val nativeList = findNativeList(container)
+            if (nativeList == null) {
+                Log.w(TAG, "openEntry: native list not found for $name")
                 return
             }
-            // 深链缺失时按 Activity 直启兜底（从 dex 验证过的类名）
-            val target = when (name) {
-                "朋友圈" -> "com.tencent.mm.plugin.sns.ui.SnsTimeLineUI"
-                "扫一扫" -> "com.tencent.mm.plugin.scanner.ui.BaseScanUI"
-                "小程序" -> "com.tencent.mm.plugin.appbrand.ui.AppBrandLauncherUI"
-                "收藏" -> "com.tencent.mm.plugin.collect.ui.CollectMainUI"
-                "设置" -> "com.tencent.mm.plugin.setting.ui.setting_new.MainSettingsUI"
-                else -> null
-            }
-            if (target != null) {
-                val i = android.content.Intent()
-                i.setClassName(activity, target)
-                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                activity.startActivity(i)
-            }
+            // 切到那一页（微信自己也会把 pager 滑过去），再点原生行
+            try {
+                val m = pg.javaClass.getMethod("setCurrentItem",
+                    Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+                m.invoke(pg, tabIndex, true)
+            } catch (_: Throwable) {}
+            // 等微信把页滑过去、原生列表可见后再点
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                try {
+                    if (!clickNativeRow(nativeList, name)) {
+                        Log.w(TAG, "openEntry: native row '$name' not found")
+                    }
+                } catch (t: Throwable) {
+                    Log.w(TAG, "openEntry click: ${t.message}")
+                }
+            }, 350L)
         } catch (t: Throwable) {
             Log.w(TAG, "openEntry $name: ${t.message}")
         }
     }
 
+    /** 在原生列表里按标题找行并 performClick */
+    private fun clickNativeRow(listView: View, title: String): Boolean {
+        // RecyclerView / ListView 都按 adapter 遍历
+        try {
+            val adapter = when (listView) {
+                is android.widget.AbsListView -> listView.adapter
+                else -> {
+                    val m = listView.javaClass.getMethod("getAdapter")
+                    m.invoke(listView)
+                }
+            } ?: return false
+            val countM = adapter.javaClass.getMethod("getCount")
+            val count = (countM.invoke(adapter) as Number).toInt()
+            for (pos in 0 until count) {
+                val item = try {
+                    adapter.javaClass.getMethod("getItem", Int::class.javaPrimitiveType)
+                        .invoke(adapter, pos)
+                } catch (_: Throwable) { null } ?: continue
+                val titleFromItem = readStringField(item, "h", "title", "name")
+                if (titleFromItem == title) {
+                    // 找到数据对象，需要让列表滚到该位置再点可见行
+                    scrollToPosition(listView, pos)
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        try { clickVisibleRow(listView, title, pos) } catch (_: Throwable) {}
+                    }, 250L)
+                    return true
+                }
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "clickNativeRow: ${t.message}")
+        }
+        return false
+    }
+
+    private fun scrollToPosition(listView: View, pos: Int) {
+        try {
+            when (listView) {
+                is android.widget.AbsListView -> {
+                    listView.setSelection(pos)
+                    listView.smoothScrollToPosition(pos)
+                }
+                else -> {
+                    // RecyclerView
+                    val lm = listView.javaClass.getMethod("getLayoutManager").invoke(listView)
+                    lm?.javaClass?.getMethod("scrollToPosition", Int::class.javaPrimitiveType)
+                        ?.invoke(lm, pos)
+                }
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun clickVisibleRow(listView: View, title: String, adapterPos: Int) {
+        // 在可见子 View 里找标题匹配的行，取行内第一个含该标题的 TextView 的祖先点击
+        try {
+            val texts = ArrayList<Pair<TextView, android.view.ViewParent>>()
+            collectTitleViews(listView, title, texts)
+            if (texts.isEmpty()) return
+            val tv = texts[0].first
+            // 沿父链找可点击容器
+            var p: android.view.ViewParent = tv.parent
+            var guard = 0
+            while (p is View && guard++ < 12) {
+                if (p.isClickable) {
+                    p.performClick()
+                    return
+                }
+                p = p.parent
+            }
+            tv.performClick()
+        } catch (_: Throwable) {}
+    }
+
+    private fun collectTitleViews(root: View, title: String,
+                                  out: ArrayList<Pair<TextView, android.view.ViewParent>>) {
+        if (root is TextView && root.text?.toString() == title) {
+            out.add(root to root.parent)
+            return
+        }
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                collectTitleViews(root.getChildAt(i), title, out)
+                if (out.size >= 3) return
+            }
+        }
+    }
+
+    private fun readStringField(obj: Any, vararg names: String): String? {
+        for (n in names) {
+            try {
+                val f = obj.javaClass.getDeclaredField(n)
+                f.isAccessible = true
+                val v = f.get(obj)
+                if (v is CharSequence && v.isNotBlank()) return v.toString()
+            } catch (_: Throwable) {}
+        }
+        return null
+    }
+
+    private fun findNativeList(v: ViewGroup): View? {
+        if (v is android.widget.AbsListView) return v
+        if (v.javaClass.name.contains("RecyclerView")) return v
+        for (i in 0 until v.childCount) {
+            val c = v.getChildAt(i) as? ViewGroup ?: continue
+            val f = findNativeList(c)
+            if (f != null) return f
+        }
+        return null
+    }
+
     private fun onMenuAction(action: String) {
         when (action) {
+            // 扫一扫：NewUI HomeGlassHook 已有原生扫一扫入口（复制了原生 toolbar 图标的点击）
+            "scan" -> HomeGlassHook.openScanForLumen(activity)
+            // 发起群聊 / 添加朋友：微信原生我页/通讯录里对应行 performClick
             "group" -> openEntry("发起群聊")
             "addfriend" -> openEntry("添加朋友")
-            "scan" -> openEntry("扫一扫")
-            "pay" -> openEntry("收付款")
+            "pay" -> openEntry("服务")
         }
     }
 

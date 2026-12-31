@@ -4379,6 +4379,13 @@ public final class HomeGlassHook {
     }
 
     /** Opens WeChat's scanner page through its own activity. */
+    static void openScanForLumen(Activity activity) {
+        HomeGlassHook hook = INSTANCES.get(activity);
+        if (hook != null) {
+            hook.openScan();
+        }
+    }
+
     private void openScan() {
         try {
             android.content.Intent intent = new android.content.Intent();
